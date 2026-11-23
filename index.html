@@ -3005,29 +3005,22 @@ window.onbeforeunload = e => {
     (function initNexusSupabase() {
         'use strict';
 
-        // مفاتيح مشروع Supabase الخاصة بك
+        // يمكن وضع مفاتيح مشروعك هنا مباشرة، أو إدخالها من واجهة "الحساب" داخل التطبيق
         const DEFAULT_SUPABASE_URL = 'https://woexetzrqjgznsddltgc.supabase.co';
         const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_VrKbvnJiRR2pzhqh1OegFA_hpPcxzsq';
         const TABLE_NAME = 'nexus_cloud';
 
-        function normalizeSupabaseUrl(u) {
-            return String(u || '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
-        }
-
         const SB_CFG_KEY = 'nexus.supabase.cfg';
         const defaultCfg = {
-            url: normalizeSupabaseUrl(DEFAULT_SUPABASE_URL),
-            anonKey: DEFAULT_SUPABASE_ANON_KEY.trim(),
+            url: DEFAULT_SUPABASE_URL.startsWith('http') ? DEFAULT_SUPABASE_URL : '',
+            anonKey: (DEFAULT_SUPABASE_ANON_KEY && !DEFAULT_SUPABASE_ANON_KEY.includes('YOUR_')) ? DEFAULT_SUPABASE_ANON_KEY : '',
             syncWorkspace: true,
             syncSettings: true,
             syncChats: true,
             syncApiKeys: false,
             autoSync: true
         };
-        const savedCfg = LS.get(SB_CFG_KEY, {}) || {};
-        let sbCfg = Object.assign({}, defaultCfg, savedCfg);
-        sbCfg.url = normalizeSupabaseUrl(sbCfg.url) || defaultCfg.url;
-        if (!sbCfg.anonKey) sbCfg.anonKey = defaultCfg.anonKey;
+        let sbCfg = Object.assign({}, defaultCfg, LS.get(SB_CFG_KEY, {}));
         function saveSbCfg() { LS.set(SB_CFG_KEY, sbCfg); }
 
         let sb = null;
@@ -3038,10 +3031,9 @@ window.onbeforeunload = e => {
 
         function initClient() {
             sb = null;
-            const cleanUrl = normalizeSupabaseUrl(sbCfg.url);
-            if (window.supabase && cleanUrl.startsWith('http') && sbCfg.anonKey) {
+            if (window.supabase && sbCfg.url && sbCfg.url.startsWith('http') && sbCfg.anonKey) {
                 try {
-                    sb = window.supabase.createClient(cleanUrl, sbCfg.anonKey.trim());
+                    sb = window.supabase.createClient(sbCfg.url.trim(), sbCfg.anonKey.trim());
                 } catch (e) {
                     console.error('Supabase init error:', e);
                     sb = null;
@@ -3087,7 +3079,7 @@ window.onbeforeunload = e => {
                 <div class="mt-2 space-y-2">
                     <input id="sb-url-input" type="url" dir="ltr" placeholder="https://xxxx.supabase.co"
                         class="w-full bg-black/40 border border-white/20 rounded px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-emerald-400">
-                    <input id="sb-key-input" type="password" dir="ltr" placeholder="Supabase Anon / Publishable Key"
+                    <input id="sb-key-input" type="password" dir="ltr" placeholder="Supabase Anon Public Key"
                         class="w-full bg-black/40 border border-white/20 rounded px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-emerald-400">
                     <button id="sb-btn-save-cfg" type="button"
                         class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 rounded text-[11px] transition-colors">
@@ -3230,7 +3222,7 @@ window.onbeforeunload = e => {
         function ensureClient() {
             if (!sb) {
                 elCfgDetails.open = true;
-                showMenuToast('أدخل رابط Supabase والمفتاح العام في إعدادات مشروع Supabase أولاً', 'error');
+                showMenuToast('أدخل رابط Supabase ومفتاح Anon في إعدادات مشروع Supabase أولاً', 'error');
                 return false;
             }
             return true;
@@ -3429,16 +3421,15 @@ window.onbeforeunload = e => {
 
         // --- 5. أحداث الأزرار ---
         document.getElementById('sb-btn-save-cfg').addEventListener('click', () => {
-            sbCfg.url = normalizeSupabaseUrl(elUrl.value);
+            sbCfg.url = elUrl.value.trim();
             sbCfg.anonKey = elKey.value.trim();
-            elUrl.value = sbCfg.url;
             saveSbCfg();
             if (initClient()) {
                 attachAuthListeners();
                 showMenuToast('تم حفظ إعدادات Supabase بنجاح', 'ok');
             } else {
                 updateCloudUI(null);
-                showMenuToast('تأكد من إدخال رابط المشروع (https://...) والمفتاح العام بشكل صحيح', 'error');
+                showMenuToast('تأكد من إدخال رابط المشروع (https://...) ومفتاح Anon بشكل صحيح', 'error');
             }
         });
 
