@@ -265,7 +265,7 @@ async function getWorkers(){
   if(workers)return workers;
   if(!window.Tesseract)await loadScript(OCR.lib);
   const make=async(lang,params)=>{const w=await Tesseract.createWorker(lang,1,{workerPath:OCR.worker,corePath:OCR.core,langPath:OCR[lang]});await w.setParameters(params);return w};
-  const [ara,num]=await Promise.all([make('ara',{tessedit_pageseg_mode:'6'}),make('eng',{tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789x$,'})]);
+  const [ara,num]=await Promise.all([make('ara',{tessedit_pageseg_mode:'6'}),make('eng',{tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789٠١٢٣٤٥٦٧٨٩xX×$,'})]);
   return workers={ara,num}}
 
 const IS={
@@ -305,6 +305,11 @@ function prep(src,b,scale){
   g.putImageData(im,0,0);return c}
 
 const norm=s=>s.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/صندوق|مستوى|مستوي/g,'').replace(/[^ء-ي]/g,'');
+const westernDigits=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+function parseStockText(text){
+  const t=westernDigits(text).replace(/[٬,]/g,'').replace(/[×✕]/g,'x');
+  const m=t.match(/\d+/);if(!m)return null;
+  return{v:Number(m[0]),x:/^\s*x/i.test(t.slice(m.index+m[0].length))}}
 function dist(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(c[j-1]+1,p[j]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[b.length]}
 function matchName(text,price){
   let words=text.split(/\s+/).filter(Boolean);
@@ -340,17 +345,24 @@ async function readShot(file,progress){
     const colon=colonAt(sm,h);
     const nb={x0:sr.x0+line.x0-2,x1:sr.x0+(colon??line.x1)-1,y0:sr.y0+line.y0-2,y1:sr.y0+line.y1+2};
     const reads=[];
-    /* قراءتين بمقاسين، وإذا اختلفوا نزيد قراءات وناخذ الأغلبية */
-    const read=async z=>{const {data}=await num.recognize(prep(src,nb,z*13/h)),t=data.text.replace(/[\s,$]/g,''),m=t.match(/^(\d+)x?$/i);reads.push({v:m?+m[1]:null,x:/x$/i.test(t)})};
+    /* قراءتين بمقاسين، ثم قراءات إضافية عند الاختلاف */
+    const read=async(z,box=nb)=>{const {data}=await num.recognize(prep(src,box,z*13/h));reads.push(parseStockText(data.text))};
     await read(4);await read(6);
-    const agree=()=>reads[0].v!=null&&reads[0].x&&reads[1].x&&reads[0].v===reads[1].v;
-    if(!agree())for(const z of [3,5,8])await read(z);
-    const votes=new Map();for(const r of reads)if(r.v!=null)votes.set(r.v,(votes.get(r.v)||0)+(r.x?2:1));
-    const top=[...votes].sort((a,b)=>b[1]-a[1])[0];
-    /* رقم قصير بدون x غالبًا ناقص، فنتركه فاضي */
-    const stock=top&&(reads.some(r=>r.x&&r.v===top[0])||String(top[0]).length>=4)?top[0]:null,stockSure=colon!=null&&agree();
+    const agree=()=>reads[0]?.v!=null&&reads[0].x&&reads[1]?.x&&reads[0].v===reads[1].v;
+    if(!agree()){
+      for(const z of [3,5,8])await read(z);
+      const wholeLine={x0:sr.x0+line.x0-2,x1:sr.x0+line.x1+2,y0:sr.y0+line.y0-2,y1:sr.y0+line.y1+2};
+      await read(5,wholeLine);
+    }
+    const votes=new Map();
+    for(const r of reads)if(r&&Number.isSafeInteger(r.v)){
+      const v=votes.get(r.v)||{count:0,xCount:0};v.count++;if(r.x)v.xCount++;votes.set(r.v,v)}
+    const ranked=[...votes].sort((a,b)=>b[1].count-a[1].count||b[1].xCount-a[1].xCount);
+    const [top,runnerUp]=ranked,unambiguous=top&&(!runnerUp||top[1].count>runnerUp[1].count||top[1].xCount>runnerUp[1].xCount);
+    const stockSure=!!(unambiguous&&((reads.length===2&&top[1].xCount===2)||(top[1].count>=4||top[1].xCount>=3)));
+    const stock=stockSure?top[0]:null;
     const pr=await num.recognize(prep(src,{x0:p.x0-2,x1:p.x1+2,y0:p.y0-2,y1:p.y1+2},4*13/h));
-    const price=Math.round(+pr.data.text.replace(/\D/g,'')/500)*500||null;
+    const price=Math.round(+westernDigits(pr.data.text).replace(/\D/g,'')/500)*500||null;
     /* الاسم */
     const ar=region(7.6,p.y0-5.4*h,p.y0-0.2*h);
     const ym=maskOf(px,W,ar.x0,ar.y0,ar.x1,ar.y1,IS.yellow);
