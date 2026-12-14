@@ -345,10 +345,10 @@ async function readShot(file,progress){
     const colon=colonAt(sm,h);
     const nb={x0:sr.x0+line.x0-2,x1:sr.x0+(colon??line.x1)-1,y0:sr.y0+line.y0-2,y1:sr.y0+line.y1+2};
     const reads=[];
-    /* قراءتين بمقاسين، ثم قراءات إضافية عند الاختلاف */
+    /* ثلاث قراءات بمقاييس مختلفة، ثم قراءات إضافية عند الاختلاف */
     const read=async(z,box=nb)=>{const {data}=await num.recognize(prep(src,box,z*13/h));reads.push(parseStockText(data.text))};
-    await read(4);await read(6);
-    const agree=()=>reads[0]?.v!=null&&reads[0].x&&reads[1]?.x&&reads[0].v===reads[1].v;
+    await read(4);await read(6);await read(8);
+    const agree=()=>reads.slice(0,3).every(r=>r?.v!=null&&r.x&&r.v===reads[0].v);
     if(!agree()){
       for(const z of [3,5,8])await read(z);
       const wholeLine={x0:sr.x0+line.x0-2,x1:sr.x0+line.x1+2,y0:sr.y0+line.y0-2,y1:sr.y0+line.y1+2};
@@ -359,7 +359,7 @@ async function readShot(file,progress){
       const v=votes.get(r.v)||{count:0,xCount:0};v.count++;if(r.x)v.xCount++;votes.set(r.v,v)}
     const ranked=[...votes].sort((a,b)=>b[1].count-a[1].count||b[1].xCount-a[1].xCount);
     const [top,runnerUp]=ranked,unambiguous=top&&(!runnerUp||top[1].count>runnerUp[1].count||top[1].xCount>runnerUp[1].xCount);
-    const stockSure=!!(unambiguous&&((reads.length===2&&top[1].xCount===2)||(top[1].count>=4||top[1].xCount>=3)));
+    const stockSure=!!(unambiguous&&(top[1].count>=4||top[1].xCount>=3));
     const stock=stockSure?top[0]:null;
     const pr=await num.recognize(prep(src,{x0:p.x0-2,x1:p.x1+2,y0:p.y0-2,y1:p.y1+2},4*13/h));
     const price=Math.round(+westernDigits(pr.data.text).replace(/\D/g,'')/500)*500||null;
